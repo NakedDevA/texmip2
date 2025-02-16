@@ -48,15 +48,14 @@ namespace texmipper
                 Console.WriteLine("Processing file {0} of {1}", ctr, texturefiles.Length);
                 Console.WriteLine("Texture file selected:\n" + texturefilepath);
 
-                // var resourcefilepath = Path.GetDirectoryName(texturefilepath) + "\\" + Path.GetFileNameWithoutExtension(texturefilepath) + ".pct.resource";
-                var resourcefilepath = Path.GetDirectoryName(texturefilepath) + "\\resources.pak";
+                var resourcefilepath = Path.Combine(Directory.GetCurrentDirectory(), "resources.pak");
 
-                Console.WriteLine(resourcefilepath);    
+                Console.WriteLine(resourcefilepath);
                 if (!File.Exists(resourcefilepath))
                 {
-                    Console.WriteLine("resource.pak not found in the same location." +
-                        "\nThe resource.pak file must be in the same location.\n" +
-                        "\nresource.pak file can be found in \\Space Marine 2\\client_pc\\root\\paks\\client\\");
+                    Console.WriteLine("resources.pak not found." +
+                        "\nThe resources.pak file must be in the same location as this exe.\n" +
+                        "\nresources.pak file can be found in \\Roadcraft\\root\\paks\\client\\");
                 }
                 else
                 {
@@ -64,10 +63,8 @@ namespace texmipper
                     {
                         Console.WriteLine("\nresrouce.pak file found:\n" + resourcefilepath);
 
-                        // ResourcePct resourcePCT = Deserializer(resourcefilepath);
-
                         ResourcePct resourcePCT = GetResourceFile(resourcefilepath, texturefilepath);
-                    
+
                         if (Path.GetExtension(texturefilepath).Equals(".tga")) ConvertToPCT(resourcePCT, texturefilepath);
                         else ConvertToTGA(resourcePCT, texturefilepath);
 
@@ -115,88 +112,88 @@ namespace texmipper
             /*try
             {
 */
-                SharpDX.DXGI.Factory f = new SharpDX.DXGI.Factory1();
-                Device device = null;
+            SharpDX.DXGI.Factory f = new SharpDX.DXGI.Factory1();
+            Device device = null;
 
-                for (int index = 0; index < f.GetAdapterCount(); index++)
+            for (int index = 0; index < f.GetAdapterCount(); index++)
+            {
+                SharpDX.DXGI.Adapter a = f.GetAdapter(index);
+
+                if (a.Description.DeviceId == 140) continue;
+
+                FeatureLevel[] levels = new FeatureLevel[]
                 {
-                    SharpDX.DXGI.Adapter a = f.GetAdapter(index);
-
-                    if (a.Description.DeviceId == 140) continue;
-
-                    FeatureLevel[] levels = new FeatureLevel[]
-                    {
                         FeatureLevel.Level_11_1,
                         FeatureLevel.Level_11_0,
                         FeatureLevel.Level_10_1,
                         FeatureLevel.Level_10_0,
                         FeatureLevel.Level_9_1
-                     };
+                 };
 
-                    DeviceCreationFlags flags = DeviceCreationFlags.BgraSupport;
+                DeviceCreationFlags flags = DeviceCreationFlags.BgraSupport;
 
-                    device = new Device(a, flags, levels);
+                device = new Device(a, flags, levels);
 
-                    if (device.FeatureLevel >= FeatureLevel.Level_10_0)
-                    {
-                        break;
-                    }
-                }
-
-                if (device != null && device.FeatureLevel < FeatureLevel.Level_10_0)
+                if (device.FeatureLevel >= FeatureLevel.Level_10_0)
                 {
-                    Console.WriteLine("No device compatible for GPU compute found");
-                    Console.WriteLine("Using software conversion instead with multitreading support");
-                    Console.WriteLine("CPU usage will be high and converstion time may take longer to complete");
+                    break;
                 }
+            }
 
-                foreach (String mip in resourcePCT.mipMaps)
+            if (device != null && device.FeatureLevel < FeatureLevel.Level_10_0)
+            {
+                Console.WriteLine("No device compatible for GPU compute found");
+                Console.WriteLine("Using software conversion instead with multitreading support");
+                Console.WriteLine("CPU usage will be high and converstion time may take longer to complete");
+            }
+
+            foreach (String mip in resourcePCT.mipMaps)
+            {
+                Console.WriteLine("\nConverting " + mip);
+                if (File.Exists(Path.GetDirectoryName(inputtexturefilepath) + "\\" + mip))
+                    File.Move(Path.GetDirectoryName(inputtexturefilepath) + "\\" + mip
+                        , Path.GetDirectoryName(inputtexturefilepath) + "\\" + mip + "." + DateTime.Now.ToString("yyyyMMddHHmmssffff"));
+
+                if (counter > 1)
                 {
-                    Console.WriteLine("\nConverting " + mip);
-                    if (File.Exists(Path.GetDirectoryName(inputtexturefilepath) + "\\" + mip))
-                        File.Move(Path.GetDirectoryName(inputtexturefilepath) + "\\" + mip
-                            , Path.GetDirectoryName(inputtexturefilepath) + "\\" + mip + "." + DateTime.Now.ToString("yyyyMMddHHmmssffff"));
-
-                    if (counter > 1)
-                    {
-                        cursizex = cursizex / 2;
-                        cursizey = cursizey / 2;
-                    }
-
-                    var ddsimage = TexHelper.Instance.Initialize2D(GetDXGIFormat(resourcePCT.TextureFormat), cursizex, cursizey, 1, 1, CP_FLAGS.NONE);
-
-                    using var tgaimage = TexHelper.Instance.LoadFromTGAFile(inputtexturefilepath);
-                    using var resizedimage = tgaimage.Resize(cursizex, cursizey, TEX_FILTER_FLAGS.DEFAULT);
-
-                    if ((GetDXGIFormat(resourcePCT.TextureFormat).ToString().StartsWith("BC") && !inputtexturefilepath.Contains("_nm")) & (device != null && device.FeatureLevel >= FeatureLevel.Level_10_0))
-                    {
-                        ddsimage = resizedimage.Compress(device.NativePointer, GetDXGIFormat(resourcePCT.TextureFormat), TEX_COMPRESS_FLAGS.DEFAULT, 1.0f);
-                    }
-                    else
-                    {
-                        ddsimage = resizedimage.Compress(GetDXGIFormat(resourcePCT.TextureFormat), TEX_COMPRESS_FLAGS.PARALLEL, 0.50f);
-                    }
-
-                    var srcData = ddsimage.GetPixels();
-                    var destData = ddsimage.GetPixels();
-
-                    if (ddsimage.GetPixelsSize() < ddsimage.GetPixelsSize()) throw new Exception("Source is bigger than destination");
-
-                    using var ddsstream = ddsimage.SaveToDDSMemory(DDS_FLAGS.NONE);
-                    using var outputstream = File.Create(Path.GetDirectoryName(inputtexturefilepath) + "\\" + mip);
-                    using var memstream = new MemoryStream();
-                    ddsstream.CopyTo(memstream);
-                    long ddsoffset = GetDDSHeaderOffset(memstream);
-                    ddsstream.Seek(ddsoffset, SeekOrigin.Begin);
-                    ddsstream.CopyTo(outputstream);
-                    outputstream.Flush();
-                    outputstream.Close();
-                    ddsstream.Close();
-
-                    FileCheckResultMip(resourcePCT, mip, counter);
-                    Console.WriteLine("\n" + Path.GetFileName(inputtexturefilepath) + " converted to " + mip);
-                    counter++;
+                    cursizex = cursizex / 2;
+                    cursizey = cursizey / 2;
                 }
+
+                var ddsimage = TexHelper.Instance.Initialize2D(GetDXGIFormat(resourcePCT.TextureFormat), cursizex, cursizey, 1, 1, CP_FLAGS.NONE);
+
+                using var tgaimage = TexHelper.Instance.LoadFromTGAFile(inputtexturefilepath);
+                using var resizedimage = tgaimage.Resize(cursizex, cursizey, TEX_FILTER_FLAGS.DEFAULT);
+
+                if ((GetDXGIFormat(resourcePCT.TextureFormat).ToString().StartsWith("BC") && !inputtexturefilepath.Contains("_nm")) & (device != null && device.FeatureLevel >= FeatureLevel.Level_10_0))
+                {
+                    ddsimage = resizedimage.Compress(device.NativePointer, GetDXGIFormat(resourcePCT.TextureFormat), TEX_COMPRESS_FLAGS.DEFAULT, 1.0f);
+                }
+                else
+                {
+                    ddsimage = resizedimage.Compress(GetDXGIFormat(resourcePCT.TextureFormat), TEX_COMPRESS_FLAGS.PARALLEL, 0.50f);
+                }
+
+                var srcData = ddsimage.GetPixels();
+                var destData = ddsimage.GetPixels();
+
+                if (ddsimage.GetPixelsSize() < ddsimage.GetPixelsSize()) throw new Exception("Source is bigger than destination");
+
+                using var ddsstream = ddsimage.SaveToDDSMemory(DDS_FLAGS.NONE);
+                using var outputstream = File.Create(Path.GetDirectoryName(inputtexturefilepath) + "\\" + mip);
+                using var memstream = new MemoryStream();
+                ddsstream.CopyTo(memstream);
+                long ddsoffset = GetDDSHeaderOffset(memstream);
+                ddsstream.Seek(ddsoffset, SeekOrigin.Begin);
+                ddsstream.CopyTo(outputstream);
+                outputstream.Flush();
+                outputstream.Close();
+                ddsstream.Close();
+
+                FileCheckResultMip(resourcePCT, mip, counter);
+                Console.WriteLine("\n" + Path.GetFileName(inputtexturefilepath) + " converted to " + mip);
+                counter++;
+            }
             /*}
             catch (Exception ex)
             {
@@ -228,9 +225,9 @@ namespace texmipper
 
                 tgaimage.SaveToTGAFile(0, Path.GetFullPath(inputtexturefilepath).Replace("pct_mip","tga"));
 
-                Console.WriteLine("\n" + Path.GetFileName(inputtexturefilepath) + " converted to tga");
-                counter++;
-            }
+                    Console.WriteLine("\n" + Path.GetFileName(inputtexturefilepath) + " converted to tga");
+                    counter++;
+                }
             catch (Exception ex)
             {
                 Console.WriteLine(ex);
@@ -368,29 +365,44 @@ namespace texmipper
             // Console.WriteLine("pct/" + texturefilename + ".pct.resource");
             using var filestream = File.Open(resourcepakfilepath, FileMode.Open, FileAccess.Read);
             using var za = new ZipArchive(filestream);
-            ZipArchiveEntry zae = za.GetEntry("pct/" + Path.GetFileNameWithoutExtension(texturefilepath) + ".pct.resource");
 
-            if (zae == null)
-            {
-                Console.WriteLine(".resource not found in pct folder, checking texture folder.\n");
-                foreach (var entry in za.Entries)
+            // Rather than using a fixed file path, we should search for the file in the zip archive
+            var textureFilename = Path.GetFileNameWithoutExtension(texturefilepath);
+            var matchingEntries = za.Entries
+                .Where(entry =>
                 {
-                    if (entry.FullName.Contains(Path.GetFileNameWithoutExtension(texturefilepath) + ".pct.resource"))
-                    {
-                        Console.WriteLine(".resource file found {0} \n", entry.FullName);
-                        zae = entry;
-                    }
+                    var entryName = Path.GetFileNameWithoutExtension(Path.GetFileNameWithoutExtension(entry.FullName)); // Remove the .pct.resource extension
+                    var isNameMatch = entryName == textureFilename ||
+                           (System.Text.RegularExpressions.Regex.IsMatch(textureFilename, @"_\d+$") && textureFilename.Substring(0, textureFilename.Length - 2) == entryName); // Some have a redundant _n suffix
+                    var isCorrectExtension = entry.FullName.EndsWith(".pct.resource");
+                    return isNameMatch && isCorrectExtension;
+                })
+                .ToArray();
+
+            Console.WriteLine("Found {0} matching pct.resource files \n", matchingEntries.Length);
+            if (matchingEntries.Length == 1)
+            {
+                Console.WriteLine("Using resource file {0} \n", matchingEntries[0].FullName);
+                using var stream = matchingEntries[0].Open();
+                return Deserializer(stream);
+            }
+            else if (matchingEntries.Length > 1)
+            {
+                Console.WriteLine("Found multiple resource files for the texture file. Please select the correct one\n");
+                for (int i = 0; i < matchingEntries.Length; i++)
+                {
+                    Console.WriteLine("{0}. {1}", i + 1, matchingEntries[i].FullName);
                 }
+                Console.WriteLine("Enter the number of the file to select");
+                int selectedfile = Convert.ToInt32(Console.ReadLine());
+                using var stream = matchingEntries[selectedfile - 1].Open();
+                return Deserializer(stream);
+            }
+            else
+            {
+                throw new Exception("No resource file found for the texture file");
             }
 
-            if(zae == null)
-            {
-                Console.WriteLine("{0}.pct.resource not found inside the resource.pak file for {1}." +
-                                  "\nMake sure the filename is correct.\n\n", Path.GetFileNameWithoutExtension(texturefilepath), Path.GetFileNameWithoutExtension(texturefilepath));
-            }
-            
-            using var stream = zae.Open();
-            return Deserializer(stream);
         }
     }
 }
